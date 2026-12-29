@@ -51,11 +51,11 @@ async function card(p){
  ${avatar?'<image x="38" y="60" width="186" height="186" clip-path="url(#avatar)" href="'+avatar+'"/>':''}
  <g font-family="Noto Sans, DejaVu Sans, sans-serif">
  <text x="258" y="52" fill="#c084fc" font-size="19" font-weight="bold">REVIVAL / ROBLOX PROFILE</text>
- <text x="258" y="108" fill="#ffffff" font-size="43" font-weight="bold">${name}</text>
+ <text x="258" y="108" fill="#ffffff" font-size="43" font-weight="bold" textLength="${Math.min(680,Math.max(30,String(p.username).length*26))}" lengthAdjust="spacingAndGlyphs">${name}</text>
  <text x="258" y="148" fill="#b6adc2" font-size="24">User ID: ${esc(p.roblox_id)}</text>
  <path d="M258 172 H958" stroke="#41344f" stroke-width="2"/>
  <text x="258" y="208" fill="#b6adc2" font-size="19">GROUP RANK</text>
- <text x="258" y="246" fill="#e0b4ff" font-size="28" font-weight="bold">${rank}</text>
+ <text x="258" y="246" fill="#e0b4ff" font-size="28" font-weight="bold" textLength="${Math.min(680,Math.max(20,String(p.groups.find(g=>String(g.id)===String(guild()))?.rank||"Not in group").length*17))}" lengthAdjust="spacingAndGlyphs">${rank}</text>
  <text x="36" y="286" fill="#c084fc" font-size="18">ROBLOX</text>
  </g></svg>`;
  return new AttachmentBuilder(await sharp(Buffer.from(svg)).png().toBuffer(),{name:'profile.png'});
