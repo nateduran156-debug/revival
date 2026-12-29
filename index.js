@@ -18,6 +18,7 @@ const commands=[];
 function cmd(name,desc,opts){let c=new SlashCommandBuilder().setName(name).setDescription(desc);if(opts) opts(c);commands.push(c.toJSON());}
 cmd('ticketpanel','Post the ticket panel');
 cmd('ticketclose','Close the current ticket');
+cmd('logchannel','Configure ticket logs',c=>c.addSubcommand(x=>x.setName('set').setDescription('Set ticket log channel').addChannelOption(o=>o.setName('channel').setDescription('Log channel').addChannelTypes(ChannelType.GuildText).setRequired(true))).addSubcommand(x=>x.setName('view').setDescription('Show log channel')).addSubcommand(x=>x.setName('clear').setDescription('Disable ticket logs')));
 cmd('link','Link a Roblox username',c=>c.addUserOption(userOpt).addStringOption(str));
 cmd('unlink','Remove a link',c=>c.addUserOption(userOpt));
 cmd('profile','Show linked Roblox profile',c=>c.addUserOption(userOpt));
@@ -37,41 +38,40 @@ async function linked(g,u){return (await q('SELECT * FROM links WHERE guild_id=$
 async function profile(g,u){let l=await linked(g,u);if(!l)return null;let groups=await getGroups(l.roblox_id);return {...l,groups};}
 async function card(p){
  const esc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
- const name=esc(p.username), rank=esc(p.groups.find(g=>String(g.id)===String(guild()))?.rank||'Not in group');
+ const rank=p.groups.find(g=>String(g.id)===String(guild()))?.rank||'Not in configured group';
  let avatar='';
- try {
-  const r=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+p.roblox_id+'&size=150x150&format=Png&isCircular=false');
-  const url=(await r.json()).data?.[0]?.imageUrl;
-  if(url){const a=await fetch(url);if(a.ok)avatar='data:image/png;base64,'+Buffer.from(await a.arrayBuffer()).toString('base64');}
- } catch(e){console.error('Avatar unavailable',e.message);}
- const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="320" viewBox="0 0 1000 320">
- <defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#171020"/><stop offset="1" stop-color="#09090e"/></linearGradient><linearGradient id="accent"><stop stop-color="#b45cff"/><stop offset="1" stop-color="#6d28d9"/></linearGradient><clipPath id="avatar"><rect x="36" y="58" width="190" height="190" rx="24"/></clipPath></defs>
- <rect x="2" y="2" width="996" height="316" rx="28" fill="url(#bg)" stroke="#7739b5" stroke-width="3"/>
- <rect x="18" y="40" width="6" height="240" rx="3" fill="url(#accent)"/>
- <rect x="36" y="58" width="190" height="190" rx="24" fill="#292033" stroke="#a855f7" stroke-width="3"/>
- ${avatar?'<image x="38" y="60" width="186" height="186" clip-path="url(#avatar)" href="'+avatar+'"/>':''}
- <g font-family="Noto Sans, DejaVu Sans, sans-serif">
- <text x="258" y="52" fill="#c084fc" font-size="19" font-weight="bold">REVIVAL / ROBLOX PROFILE</text>
- <text x="258" y="108" fill="#ffffff" font-size="43" font-weight="bold" textLength="${Math.min(680,Math.max(30,String(p.username).length*26))}" lengthAdjust="spacingAndGlyphs">${name}</text>
- <text x="258" y="148" fill="#b6adc2" font-size="24">User ID: ${esc(p.roblox_id)}</text>
- <path d="M258 172 H958" stroke="#41344f" stroke-width="2"/>
- <text x="258" y="208" fill="#b6adc2" font-size="19">GROUP RANK</text>
- <text x="258" y="246" fill="#e0b4ff" font-size="28" font-weight="bold" textLength="${Math.min(680,Math.max(20,String(p.groups.find(g=>String(g.id)===String(guild()))?.rank||"Not in group").length*17))}" lengthAdjust="spacingAndGlyphs">${rank}</text>
- <text x="36" y="286" fill="#c084fc" font-size="18">ROBLOX</text>
+ try{
+ const r=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+p.roblox_id+'&size=420x420&format=Png&isCircular=false');
+ const url=(await r.json()).data?.[0]?.imageUrl;
+ if(url){const a=await fetch(url);if(a.ok)avatar='data:image/png;base64,'+Buffer.from(await a.arrayBuffer()).toString('base64');}
+ }catch(e){console.error('Avatar unavailable',e.message);}
+ const name=String(p.username), fs=Math.min(58,Math.floor(790/Math.max(1,name.length)*1.7));
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="420" viewBox="0 0 1200 420">
+ <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#21132f"/><stop offset=".55" stop-color="#101018"/><stop offset="1" stop-color="#08090e"/></linearGradient><linearGradient id="line"><stop stop-color="#d8a3ff"/><stop offset="1" stop-color="#7436db"/></linearGradient><clipPath id="av"><rect x="48" y="74" width="258" height="258" rx="32"/></clipPath></defs>
+ <rect x="3" y="3" width="1194" height="414" rx="32" fill="url(#bg)" stroke="#8246c6" stroke-width="5"/>
+ <path d="M35 37 H1165" stroke="#a96bff" stroke-opacity=".35" stroke-width="2"/>
+ <rect x="44" y="70" width="266" height="266" rx="35" fill="#21182d" stroke="#ac64ff" stroke-width="4"/>
+ ${avatar?'<image x="48" y="74" width="258" height="258" clip-path="url(#av)" xlink:href="'+avatar+'"/>':''}
+ <g font-family="DejaVu Sans, sans-serif">
+ <text x="350" y="92" fill="#c18aff" font-size="23" font-weight="bold">REVIVAL  /  ROBLOX PROFILE</text>
+ <text x="346" y="165" fill="#ffffff" font-size="${fs}" font-weight="bold">${esc(name)}</text>
+ <text x="350" y="207" fill="#b9adc9" font-size="25">User ID  ·  ${esc(p.roblox_id)}</text>
+ <path d="M350 236 H1148" stroke="#493657" stroke-width="2"/>
+ <text x="350" y="274" fill="#b9adc9" font-size="20" font-weight="bold">GROUP RANK</text>
+ <text x="350" y="318" fill="#e2c4ff" font-size="30" font-weight="bold">${esc(String(rank).slice(0,42))}</text>
+ <rect x="350" y="348" width="8" height="8" rx="4" fill="#bd78ff"/>
+ <text x="370" y="360" fill="#b9adc9" font-size="20">${p.groups.length} public group memberships</text>
  </g></svg>`;
  return new AttachmentBuilder(await sharp(Buffer.from(svg)).png().toBuffer(),{name:'profile.png'});
 }
 async function show(i,u,account=null){let p=account?{roblox_id:String(account.id),username:account.name,groups:await getGroups(account.id)}:await profile(i.guildId,u.id);if(!p)return {content:'No Roblox account linked. Staff can use /link.'};let lines=groupLines(p.groups);let chunks=[];let current='';for(const line of lines){if(current.length+line.length>3300){chunks.push(current);current='';}current+=line+'\n';}if(current)chunks.push(current);return {files:[await card(p)],embeds:[embed('Roblox groups',(icon('group')+' **'+p.username+'**\n'+(chunks[0]||'No public groups found.')).trim()).setImage('attachment://profile.png')],components:chunks.length>1?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('groups:'+p.roblox_id+':1').setLabel('Next groups').setStyle(ButtonStyle.Secondary))]:[],_chunks:chunks};}
 async function ticketLog(i,action,ch,owner){
- try{let log;
- if(process.env.TICKET_LOG_CHANNEL_ID) log=await i.guild.channels.fetch(process.env.TICKET_LOG_CHANNEL_ID);
- else {
- const channels=await i.guild.channels.fetch();
- log=channels.find(c=>c?.type===ChannelType.GuildText&&c.name==='ticket-logs'&&c.topic==='Revival ticket logs');
- if(!log)log=await i.guild.channels.create({name:'ticket-logs',type:ChannelType.GuildText,topic:'Revival ticket logs',permissionOverwrites:[{id:i.guild.id,deny:[PermissionFlagsBits.ViewChannel]},{id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},...(process.env.STAFF_ROLE_ID?[{id:process.env.STAFF_ROLE_ID,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory]}]:[])]});
- }
- if(!log?.isTextBased())throw Error('Invalid log channel');
- await log.send({embeds:[embed('Ticket '+action,'Channel: '+ch.name+' ('+ch.id+')\nMember: <@'+owner+'>\nStaff: <@'+i.user.id+'>').setTimestamp()],allowedMentions:{parse:[]}});
+ try{
+ const id=(await q('SELECT ticket_log_channel_id FROM guild_settings WHERE guild_id=$1',[i.guildId])).rows[0]?.ticket_log_channel_id;
+ if(!id)return;
+ const log=await i.guild.channels.fetch(id);
+ if(!log?.isTextBased()||log.guildId!==i.guildId)throw Error('Invalid log channel');
+ await log.send({embeds:[embed('Ticket '+action,'**Channel:** '+ch.name+' ('+ch.id+')\n**Member:** <@'+owner+'>\n**Staff:** <@'+i.user.id+'>').setTimestamp()],allowedMentions:{parse:[]}});
  }catch(e){console.error('Ticket log failed',e.message);}
 }
 async function closeTicket(i){
@@ -85,9 +85,16 @@ async function closeTicket(i){
  return i.editReply('Ticket closed.');
 }
 async function ticket(i,account){let existing=i.guild.channels.cache.find(c=>c.topic==='revival:'+i.user.id);if(existing)return i.editReply({content:'Your ticket is already open: '+existing});let ch=await i.guild.channels.create({name:'ticket-'+i.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,60),type:ChannelType.GuildText,parent:process.env.TICKET_CATEGORY_ID||undefined,topic:'revival:'+i.user.id,permissionOverwrites:[{id:i.guild.id,deny:[PermissionFlagsBits.ViewChannel]},{id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ManageChannels]},...(process.env.STAFF_ROLE_ID?[{id:process.env.STAFF_ROLE_ID,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}]:[])]});await i.editReply({content:'Ticket opened: '+ch});let p=await show(i,i.user,account);delete p._chunks;await ch.send({content:'Ticket opened by '+i.user+'\nRoblox profile submitted for review (not linked).',...p});await ticketLog(i,'opened',ch,i.user.id);}
-client.once('ready',async()=>{try{await q('CREATE TABLE IF NOT EXISTS links(guild_id text,discord_id text,roblox_id text,username text,PRIMARY KEY(guild_id,discord_id),UNIQUE(guild_id,roblox_id)); CREATE TABLE IF NOT EXISTS blacklist(guild_id text,id text,type text,reason text,PRIMARY KEY(guild_id,id,type)); CREATE TABLE IF NOT EXISTS audit(id bigserial PRIMARY KEY,guild_id text,actor text,target text,action text,created timestamptz DEFAULT now())');try{emojis=await syncEmojis(client,sharp);}catch(e){console.error('Emoji sync failed',e.message);}await client.application.commands.set(commands);console.log('Ready',client.user.tag);}catch(e){console.error(e);}});
+client.once('ready',async()=>{try{await q('CREATE TABLE IF NOT EXISTS links(guild_id text,discord_id text,roblox_id text,username text,PRIMARY KEY(guild_id,discord_id),UNIQUE(guild_id,roblox_id)); CREATE TABLE IF NOT EXISTS blacklist(guild_id text,id text,type text,reason text,PRIMARY KEY(guild_id,id,type)); CREATE TABLE IF NOT EXISTS audit(id bigserial PRIMARY KEY,guild_id text,actor text,target text,action text,created timestamptz DEFAULT now())');await q('CREATE TABLE IF NOT EXISTS guild_settings(guild_id text PRIMARY KEY, ticket_log_channel_id text)');try{emojis=await syncEmojis(client,sharp);}catch(e){console.error('Emoji sync failed',e.message);}await client.application.commands.set(commands);console.log('Ready',client.user.tag);}catch(e){console.error(e);}});
 client.on('interactionCreate',async i=>{try{if(!i.guild)return;if(i.isButton()){if(i.customId==='open_ticket'){const modal=new ModalBuilder().setCustomId('ticket_profile').setTitle('Open verification ticket').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('roblox').setLabel('Roblox username').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(20)));return await i.showModal(modal);}if(i.customId.startsWith('groups:')){if(!staff(i))return i.reply({content:'Staff only.',ephemeral:true});let [,uid,n]=i.customId.split(':');let p={roblox_id:uid,username:'Roblox user '+uid,groups:await getGroups(uid)};let lines=groupLines(p.groups),chunks=[],s='';for(let l of lines){if(s.length+l.length>3300){chunks.push(s);s='';}s+=l+'\n';}if(s)chunks.push(s);let k=Number(n);return i.reply({ephemeral:true,embeds:[embed('Roblox groups',(icon('group')+' **'+p.username+'**\n'+(chunks[k]||'No more groups')).trim())],components:k+1<chunks.length?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('groups:'+uid+':'+(k+1)).setLabel('Next groups').setStyle(ButtonStyle.Secondary))]:[]});}return;}
 if(i.isModalSubmit()&&i.customId==='ticket_profile'){await i.deferReply({ephemeral:true});let account=await roblox(i.fields.getTextInputValue('roblox').trim());return await ticket(i,account);}if(!i.isChatInputCommand())return;if(!staff(i))return i.reply({content:'Staff only.',ephemeral:true});await i.deferReply({ephemeral:true});let n=i.commandName,u=i.options.getUser('user'),sub=i.options.getSubcommand(false);
+if(n==='logchannel'){
+ if(!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild))return i.editReply('Manage Server permission required.');
+ if(sub==='set'){const ch=i.options.getChannel('channel');const me=await i.guild.members.fetchMe();if(!ch.permissionsFor(me)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))return i.editReply('Give the bot View Channel, Send Messages and Embed Links in that channel first.');
+ await q('INSERT INTO guild_settings(guild_id,ticket_log_channel_id) VALUES($1,$2) ON CONFLICT(guild_id) DO UPDATE SET ticket_log_channel_id=EXCLUDED.ticket_log_channel_id',[i.guildId,ch.id]);return i.editReply('Ticket logs set to '+ch);}
+ if(sub==='clear'){await q('DELETE FROM guild_settings WHERE guild_id=$1',[i.guildId]);return i.editReply('Ticket logs disabled.');}
+ const id=(await q('SELECT ticket_log_channel_id FROM guild_settings WHERE guild_id=$1',[i.guildId])).rows[0]?.ticket_log_channel_id;return i.editReply(id?'Ticket logs: <#'+id+'>':'No log channel configured.');
+}
 if(n==='ticketpanel') {await i.channel.send({embeds:[embed('Verification',icon('ticket')+' **Open a ticket to get started.**\n> Staff will review your account in a private channel.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('open_ticket').setLabel('Open ticket').setStyle(ButtonStyle.Primary))]});return i.editReply('Panel posted.');}
 if(n==='link'){let r=await roblox(i.options.getString('roblox'));await q('INSERT INTO links(guild_id,discord_id,roblox_id,username) VALUES($1,$2,$3,$4) ON CONFLICT(guild_id,discord_id) DO UPDATE SET roblox_id=EXCLUDED.roblox_id,username=EXCLUDED.username',[i.guildId,u.id,String(r.id),r.name]);await audit(i,'link '+r.name,u.id);return i.editReply('Linked '+u+' to '+r.name);}
 if(n==='unlink'){await q('DELETE FROM links WHERE guild_id=$1 AND discord_id=$2',[i.guildId,u.id]);await audit(i,'unlink',u.id);return i.editReply('Unlinked.');}
