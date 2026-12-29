@@ -63,9 +63,14 @@ async function card(p){
 }
 async function show(i,u,account=null){let p=account?{roblox_id:String(account.id),username:account.name,groups:await getGroups(account.id)}:await profile(i.guildId,u.id);if(!p)return {content:'No Roblox account linked. Staff can use /link.'};let lines=groupLines(p.groups);let chunks=[];let current='';for(const line of lines){if(current.length+line.length>3300){chunks.push(current);current='';}current+=line+'\n';}if(current)chunks.push(current);return {files:[await card(p)],embeds:[embed('Roblox groups',(icon('group')+' **'+p.username+'**\n'+(chunks[0]||'No public groups found.')).trim()).setImage('attachment://profile.png')],components:chunks.length>1?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('groups:'+p.roblox_id+':1').setLabel('Next groups').setStyle(ButtonStyle.Secondary))]:[],_chunks:chunks};}
 async function ticketLog(i,action,ch,owner){
- const id=process.env.TICKET_LOG_CHANNEL_ID;
- if(!id)return;
- try{const log=await i.guild.channels.fetch(id);if(!log?.isTextBased())throw Error('Invalid log channel');
+ try{let log;
+ if(process.env.TICKET_LOG_CHANNEL_ID) log=await i.guild.channels.fetch(process.env.TICKET_LOG_CHANNEL_ID);
+ else {
+ const channels=await i.guild.channels.fetch();
+ log=channels.find(c=>c?.type===ChannelType.GuildText&&c.name==='ticket-logs'&&c.topic==='Revival ticket logs');
+ if(!log)log=await i.guild.channels.create({name:'ticket-logs',type:ChannelType.GuildText,topic:'Revival ticket logs',permissionOverwrites:[{id:i.guild.id,deny:[PermissionFlagsBits.ViewChannel]},{id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},...(process.env.STAFF_ROLE_ID?[{id:process.env.STAFF_ROLE_ID,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory]}]:[])]});
+ }
+ if(!log?.isTextBased())throw Error('Invalid log channel');
  await log.send({embeds:[embed('Ticket '+action,'Channel: '+ch.name+' ('+ch.id+')\nMember: <@'+owner+'>\nStaff: <@'+i.user.id+'>').setTimestamp()],allowedMentions:{parse:[]}});
  }catch(e){console.error('Ticket log failed',e.message);}
 }
