@@ -39,9 +39,10 @@ cmd('history','Show member audit history',c=>c.addUserOption(userOpt));
 async function audit(i,action,target){await q('INSERT INTO audit(guild_id,actor,target,action) VALUES($1,$2,$3,$4)',[i.guildId,i.user.id,target,action]);try{const id=(await q('SELECT ticket_log_channel_id FROM guild_settings WHERE guild_id=$1',[i.guildId])).rows[0]?.ticket_log_channel_id;if(id)await sendLog(i.guild,id,'Management action',i.user.id,'Action: '+action+'\nTarget: '+target+'\nChannel: '+i.channelId);}catch(e){console.error('Audit delivery failed',e.message);}}
 async function roblox(name){let r=await fetch('https://users.roblox.com/v1/usernames/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usernames:[name],excludeBannedUsers:false})});if(!r.ok)throw Error('Roblox lookup failed');let u=(await r.json()).data[0];if(!u)throw Error('Roblox user not found');return u;}
 async function profile(g,username){const u=await roblox(username);return {roblox_id:String(u.id),username:u.name,groups:await getGroups(u.id)};}
-async function card(p){
+async function card(p,guildId){
  const esc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
- const rank=p.groups.find(g=>String(g.id)===String(guild()))?.rank||'Not in configured group';
+ const groupId=(await q('SELECT roblox_group_id FROM guild_settings WHERE guild_id=$1',[guildId])).rows[0]?.roblox_group_id||guild();
+ const rank=p.groups.find(g=>String(g.id)===String(groupId))?.rank||'Not in configured group';
  let avatar='';
  try{
  const r=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+p.roblox_id+'&size=420x420&format=Png&isCircular=false');
@@ -67,7 +68,7 @@ async function card(p){
  </g></svg>`;
  return new AttachmentBuilder(await sharp(Buffer.from(svg)).png().toBuffer(),{name:'profile.png'});
 }
-async function show(i,u,account=null){let p=account?{roblox_id:String(account.id),username:account.name,groups:await getGroups(account.id)}:await profile(i.guildId,i.options.getString('roblox'));if(!p)return {content:'Roblox profile unavailable.'};let lines=groupLines(p.groups);let chunks=[];let current='';for(const line of lines){if(current.length+line.length>3300){chunks.push(current);current='';}current+=line+'\n';}if(current)chunks.push(current);return {files:[await card(p)],embeds:[embed('Roblox groups',(icon('group')+' **'+p.username+'**\n'+(chunks[0]||'No public groups found.')).trim()).setImage('attachment://profile.png')],components:chunks.length>1?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('groups:'+p.roblox_id+':1').setLabel('Next groups').setStyle(ButtonStyle.Secondary))]:[],_chunks:chunks};}
+async function show(i,u,account=null){let p=account?{roblox_id:String(account.id),username:account.name,groups:await getGroups(account.id)}:await profile(i.guildId,i.options.getString('roblox'));if(!p)return {content:'Roblox profile unavailable.'};let lines=groupLines(p.groups);let chunks=[];let current='';for(const line of lines){if(current.length+line.length>3300){chunks.push(current);current='';}current+=line+'\n';}if(current)chunks.push(current);return {files:[await card(p,i.guildId)],embeds:[embed('Roblox groups',(icon('group')+' **'+p.username+'**\n'+(chunks[0]||'No public groups found.')).trim()).setImage('attachment://profile.png')],components:chunks.length>1?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('groups:'+p.roblox_id+':1').setLabel('Next groups').setStyle(ButtonStyle.Secondary))]:[],_chunks:chunks};}
 async function ticketLog(i,action,ch,owner,files=[]){
  const id=(await q('SELECT ticket_log_channel_id FROM guild_settings WHERE guild_id=$1',[i.guildId])).rows[0]?.ticket_log_channel_id;
  if(!id)return;
