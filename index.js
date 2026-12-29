@@ -12,7 +12,11 @@ const staff=i=>i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||(proce
 const q=(s,p=[])=>db.query(s,p);
 const guild=()=>process.env.ROBLOX_GROUP_ID;
 const icon=(key)=>emojis[key]||'';
-const embed=(title,desc)=>new EmbedBuilder().setColor(0xeeeeee).setTitle((icon('staff')?icon('staff')+' ':'')+title.slice(0,200)).setDescription(desc||'—');
+const embed=(title,desc)=>{
+ const key=/ticket|verification/i.test(title)?'ticket':/group/i.test(title)?'group':/blacklist/i.test(title)?'blacklist':/rank/i.test(title)?'rank':/profile|roblox/i.test(title)?'roblox':'staff';
+ const symbol=icon(key)||icon('staff');
+ return new EmbedBuilder().setColor(0xeeeeee).setTitle((symbol?symbol+' ':'')+title.slice(0,200)).setDescription(desc||'—');
+};
 const userOpt=o=>o.setName('user').setDescription('Discord member').setRequired(true);
 const str=(o)=>o.setName('roblox').setDescription('Roblox username').setRequired(true);
 const commands=[];
