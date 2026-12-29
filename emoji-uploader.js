@@ -1,7 +1,7 @@
 // Call syncEmojis(client) after Discord login. Requires Node 18+.
 const icons = {
  verification:'<path d="M24 64l25 25 55-55"/>',
- roblox:'<path d="M32 20l76 12-12 76-76-12z M55 51l-4 25 25 4 4-25z" fill-rule="evenodd" fill="#c084fc"/>',
+ roblox:'<path d="M32 20l76 12-12 76-76-12z M55 51l-4 25 25 4 4-25z" fill-rule="evenodd" fill="#eeeeee"/>',
  discord:'<path d="M30 40q34-18 68 0l10 48-26 10-8-14H54l-8 14-26-10z"/><circle cx="49" cy="63" r="5"/><circle cx="79" cy="63" r="5"/>',
  crown:'<path d="M20 43l24 20 20-35 20 35 24-20-10 51H30z"/>',
  promotion:'<path d="M25 78l39-39 39 39 M25 99l39-39 39 39"/>',
@@ -17,7 +17,7 @@ const icons = {
  inactivity:'<circle cx="64" cy="64" r="38"/><path d="M64 38v28l18 10"/>'
 };
 function svg(body) {
- return '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><g fill="none" stroke="#c084fc" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">'+body+'</g></svg>';
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><g fill="none" stroke="#eeeeee" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">'+body+'</g></svg>';
 }
 async function syncEmojis(client, sharp) {
  const app = client.application;
@@ -26,7 +26,7 @@ async function syncEmojis(client, sharp) {
  const existing = await client.rest.get(route);
  const map = new Map(existing.items.map(e=>[e.name,e]));
  for (const [name, body] of Object.entries(icons)) {
-  const key = 'rev_'+name;
+  const key = 'mono_'+name;
   if (map.has(key)) continue;
   try {
    const png = await sharp(Buffer.from(svg(body))).png().toBuffer();
@@ -34,6 +34,6 @@ async function syncEmojis(client, sharp) {
    map.set(key,emoji);
   } catch (err) { console.error('Emoji upload failed:',key,err.message); }
  }
- return Object.fromEntries([...map].filter(([k])=>k.startsWith('rev_')).map(([k,e])=>[k.slice(4),'<:'+e.name+':'+e.id+'>']));
+ return Object.fromEntries([...map].filter(([k])=>k.startsWith('mono_')).map(([k,e])=>[k.slice(5),'<:'+e.name+':'+e.id+'>']));
 }
 module.exports={syncEmojis};
