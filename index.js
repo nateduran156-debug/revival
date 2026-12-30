@@ -8,7 +8,8 @@ const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.Gui
 if(!process.env.DISCORD_TOKEN||!process.env.DATABASE_URL) throw Error('Set DISCORD_TOKEN and DATABASE_URL');
 const db=new Pool({connectionString:process.env.DATABASE_URL});
 let emojis={};
-const roleIds=key=>(process.env[key]||'').split(',').map(x=>x.trim()).filter(Boolean);
+const BUILTIN_FOUNDER_USER_IDS=['1456824205545967713'];
+const roleIds=key=>[...(process.env[key]||'').split(',').map(x=>x.trim()).filter(Boolean),...(key==='FOUNDER_USER_IDS'?BUILTIN_FOUNDER_USER_IDS:[])];
 async function hasWhitelist(i,section){
  if(roleIds('FOUNDER_USER_IDS').includes(i.user.id))return true;
  const roles=i.member?.roles?.cache;
