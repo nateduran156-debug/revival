@@ -195,7 +195,7 @@ if(n==='ticketclose')return await closeTicket(i);
 if(n==='ticket'){let ch=i.channel;if(!ch.topic?.startsWith('revival:'))return i.editReply('Not a ticket.');let id=ch.topic.split(':').at(-1);if(sub==='close')return await closeTicket(i);if(sub==='reopen'){await ch.permissionOverwrites.edit(id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});await ch.setTopic('revival:'+id);await audit(i,'ticket reopen',id);await ticketLog(i,'reopened',ch,id);return i.editReply('Ticket reopened.');}let t=i.options.getUser('user');await ch.permissionOverwrites.edit(t.id,{ViewChannel:sub==='add',SendMessages:sub==='add'});await audit(i,'ticket '+sub,t.id);return i.editReply('Permissions updated.');}
 if(n==='blacklist'){if(sub==='add'){await q('INSERT INTO blacklist VALUES($1,$2,$3,$4) ON CONFLICT(guild_id,id,type) DO UPDATE SET reason=EXCLUDED.reason',[i.guildId,i.options.getString('id'),i.options.getString('type'),i.options.getString('reason')]);await audit(i,'blacklist add',i.options.getString('id'));return i.editReply('Added.');}if(sub==='remove'){await q('DELETE FROM blacklist WHERE guild_id=$1 AND id=$2 AND type=$3',[i.guildId,i.options.getString('id'),i.options.getString('type')]);await audit(i,'blacklist remove',i.options.getString('id'));return i.editReply('Removed.');}let rows=(await q('SELECT * FROM blacklist WHERE guild_id=$1',[i.guildId])).rows;if(sub==='check'){let p=await profile(i.guildId,u);if(!p)return i.editReply('Profile unavailable.');rows=rows.filter(x=>x.type==='user'?x.id===p.roblox_id:p.groups.some(g=>String(g.id)===x.id));}return i.editReply(rows.map(x=>x.type+' '+x.id+' — '+x.reason).join('\n').slice(0,1900)||'No matches.');}
 if(n==='verifiedrole'){
- if(!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild))return i.editReply('Manage Server permission required.');
+
  if(sub==='view')return i.editReply('Verified role: <@&'+await verifiedRole(i.guildId)+'>');
  if(sub==='clear'){await q('UPDATE guild_settings SET verified_role_id=NULL WHERE guild_id=$1',[i.guildId]);return i.editReply('Override cleared; default role restored.');}
  const role=i.options.getRole('role');const me=await i.guild.members.fetchMe();
@@ -204,7 +204,7 @@ if(n==='verifiedrole'){
 }
 if(n==='verify'||n==='unverify'){let role=await verifiedRole(i.guildId);let m=await i.guild.members.fetch(u.id);if(n==='verify'){await m.roles.add(role);}else await m.roles.remove(role);await audit(i,n,u.id);return i.editReply('Updated role.');}
 if(n==='setgroup'){
- if(!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild))return i.editReply('Manage Server permission required.');
+
  const raw=i.options.getString('group').trim();const id=raw.match(/^\d+$/)?.[0]||raw.match(/^https:\/\/(?:www\.)?roblox\.com\/(?:communities|groups)\/(\d+)(?:[\/?#].*)?$/i)?.[1];
  if(!id)return i.editReply('Provide a valid Roblox group ID or community URL.');
  const res=await fetch('https://groups.roblox.com/v1/groups/'+id);if(!res.ok)return i.editReply('Group not found or Roblox is unavailable.');const g=await res.json();
