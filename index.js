@@ -147,9 +147,9 @@ if(n==='reverify'){
  if(!saved)return i.editReply('No saved Roblox account found. Open a verification ticket first.');
  await q("UPDATE verified_accounts SET status='pending',submitted_at=now(),verified_at=NULL,updated_at=now() WHERE guild_id=$1 AND discord_user_id=$2",[i.guildId,i.user.id]);
  await q("INSERT INTO verification_history(guild_id,discord_user_id,roblox_user_id,roblox_username,event,actor_discord_user_id) VALUES($1,$2,$3,$4,'resubmitted',$2)",[i.guildId,i.user.id,saved.roblox_user_id,saved.roblox_username]);
- await i.member.roles.remove(await verifiedRole(i.guildId)).catch(()=>{});
+ await (await i.guild.members.fetch(i.user.id)).roles.remove(await verifiedRole(i.guildId)).catch(()=>{});
  await audit(i,'reverify submitted',i.user.id);
- return i.editReply('Your saved Roblox account **'+saved.roblox_username+'** has been resubmitted for staff review.');
+ return await ticket(i,{id:saved.roblox_user_id,name:saved.roblox_username});
 }
 if(n==='accountchange'){
  const account=await roblox(i.options.getString('roblox').trim());
@@ -161,7 +161,7 @@ if(n==='accountchange'){
  await q("INSERT INTO verification_history(guild_id,discord_user_id,roblox_user_id,roblox_username,event,actor_discord_user_id) VALUES($1,$2,$3,$4,'account_change_submitted',$2)",[i.guildId,i.user.id,String(account.id),account.name]);
  await i.member.roles.remove(await verifiedRole(i.guildId)).catch(()=>{});
  await audit(i,'account change submitted '+previous.roblox_username+' -> '+account.name,i.user.id);
- return i.editReply('Account changed to **'+account.name+'** and sent for staff review. Your verified role was removed until approval.');
+ return await ticket(i,{id:account.id,name:account.name});
 }
 
 if(n==='rwl'||n==='founder'){
@@ -243,12 +243,12 @@ if(n==='history'||n==='staff'){let rows=(await q('SELECT * FROM audit WHERE guil
 }catch(e){console.error(e);try{if(i.deferred)await i.editReply('Error: '+e.message.slice(0,150));else if(!i.replied)await i.reply({content:'Unable to complete request.',ephemeral:true});}catch{}}});
 client.on('messageCreate',async m=>{
  if(!m.guild||m.author.bot)return;
- const match=m.content.trim().match(/^-roblox\\s+(.+)$/i);
+ const match=m.content.trim().match(/^-roblox\s+(.+)$/i);
  if(match){
   try{
    const account=await roblox(match[1].trim()),url='https://www.roblox.com/users/'+account.id+'/profile';
    let avatar=null;try{const t=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+account.id+'&size=420x420&format=Png&isCircular=false');avatar=(await t.json()).data?.[0]?.imageUrl||null;}catch{}
-   const e=new EmbedBuilder().setColor(0xeeeeee).setTitle('Roblox account').setURL(url).setDescription('> **'+account.name+'**\\n> User ID: `'+account.id+'`\\n> [Open Roblox profile]('+url+')');
+   const e=new EmbedBuilder().setColor(0xeeeeee).setTitle('Roblox account').setURL(url).setDescription('> **'+account.name+'**\n> User ID: `'+account.id+'`\n> [Open Roblox profile]('+url+')');
    if(avatar)e.setThumbnail(avatar);
    await m.reply({embeds:[e],allowedMentions:{repliedUser:false}});
   }catch{await m.reply({content:'Roblox user not found or Roblox is unavailable.',allowedMentions:{repliedUser:false}});}
