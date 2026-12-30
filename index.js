@@ -59,7 +59,7 @@ async function card(p,guildId){
  <rect x="44" y="70" width="266" height="266" rx="35" fill="#dddddd" stroke="#dddddd" stroke-width="4"/>
  ${avatar?'<image x="48" y="74" width="258" height="258" clip-path="url(#av)" xlink:href="'+avatar+'"/>':''}
  <g font-family="DejaVu Sans, sans-serif">
- <text x="350" y="92" fill="#dddddd" font-size="23" font-weight="bold">REVIVAL  /  ROBLOX PROFILE</text>
+ <text x="350" y="92" fill="#dddddd" font-size="23" font-weight="bold">XTRIGGERBOT  /  ROBLOX PROFILE</text>
  <text x="346" y="165" fill="#dddddd" font-size="${fs}" font-weight="bold">${esc(name)}</text>
  <text x="350" y="207" fill="#dddddd" font-size="25">User ID  ·  ${esc(p.roblox_id)}</text>
  <path d="M350 236 H1148" stroke="#555555" stroke-width="2"/>
