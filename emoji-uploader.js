@@ -6,7 +6,7 @@ const icons = {
  crown:'<path d="M20 43l24 20 20-35 20 35 24-20-10 51H30z"/>',
  promotion:'<path d="M25 78l39-39 39 39 M25 99l39-39 39 39"/>',
  blacklist:'<circle cx="64" cy="64" r="38"/><path d="M37 91l54-54"/>',
- lock:'<rect x="29" y="56" width="70" height="54" rx="9"/><path d="M42 56V42a22 22 0 0144 0v14 M64 76v15'/>',
+ lock:'<rect x="29" y="56" width="70" height="54" rx="9"/><path d="M42 56V42a22 22 0 0144 0v14 M64 76v15"/>',
  group:'<circle cx="50" cy="43" r="16"/><path d="M20 98q0-34 30-34t30 34 M80 28q25 4 16 30 M84 70q24 4 24 28"/>',
  linked:'<path d="M50 79l-9 9a19 19 0 01-27-27l22-22a19 19 0 0127 0 M78 49l9-9a19 19 0 0127 27L92 89a19 19 0 01-27 0 M43 85l42-42"/>',
  success:'<path d="M25 64l25 25 53-53"/>',
