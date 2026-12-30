@@ -43,34 +43,27 @@ async function roblox(name){let r=await fetch('https://users.roblox.com/v1/usern
 async function profile(g,username){const u=await roblox(username);return {roblox_id:String(u.id),username:u.name,groups:await getGroups(u.id)};}
 async function card(p,guildId){
  const esc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
- const groupId=(await q('SELECT roblox_group_id FROM guild_settings WHERE guild_id=$1',[guildId])).rows[0]?.roblox_group_id||guild();
- const rank=p.groups.find(g=>String(g.id)===String(groupId))?.rank||'Not in configured group';
  let avatar='';
  try{
- const r=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+p.roblox_id+'&size=420x420&format=Png&isCircular=false');
- const url=(await r.json()).data?.[0]?.imageUrl;
- if(url){const a=await fetch(url);if(a.ok)avatar='data:image/png;base64,'+Buffer.from(await a.arrayBuffer()).toString('base64');}
+  const r=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+p.roblox_id+'&size=420x420&format=Png&isCircular=false');
+  const url=(await r.json()).data?.[0]?.imageUrl;
+  if(url){const a=await fetch(url);if(a.ok)avatar='data:image/png;base64,'+Buffer.from(await a.arrayBuffer()).toString('base64');}
  }catch(e){console.error('Avatar unavailable',e.message);}
- const name=String(p.username), fs=Math.min(58,Math.floor(790/Math.max(1,name.length)*1.7));
- const svg=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="420" viewBox="0 0 1200 420">
- <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111111"/><stop offset=".55" stop-color="#111111"/><stop offset="1" stop-color="#111111"/></linearGradient><linearGradient id="line"><stop stop-color="#dddddd"/><stop offset="1" stop-color="#555555"/></linearGradient><clipPath id="av"><rect x="48" y="74" width="258" height="258" rx="32"/></clipPath></defs>
- <rect x="3" y="3" width="1194" height="414" rx="32" fill="url(#bg)" stroke="#dddddd" stroke-width="5"/>
- <path d="M35 37 H1165" stroke="#dddddd" stroke-opacity=".35" stroke-width="2"/>
- <rect x="44" y="70" width="266" height="266" rx="35" fill="#dddddd" stroke="#dddddd" stroke-width="4"/>
- ${avatar?'<image x="48" y="74" width="258" height="258" clip-path="url(#av)" xlink:href="'+avatar+'"/>':''}
- <g font-family="DejaVu Sans, sans-serif">
- <text x="350" y="92" fill="#dddddd" font-size="23" font-weight="bold">XTRIGGERBOT  /  ROBLOX PROFILE</text>
- <text x="346" y="165" fill="#dddddd" font-size="${fs}" font-weight="bold">${esc(name)}</text>
- <text x="350" y="207" fill="#dddddd" font-size="25">User ID  ·  ${esc(p.roblox_id)}</text>
- <path d="M350 236 H1148" stroke="#555555" stroke-width="2"/>
- <text x="350" y="274" fill="#dddddd" font-size="20" font-weight="bold">GROUP RANK</text>
- <text x="350" y="318" fill="#dddddd" font-size="30" font-weight="bold">${esc(String(rank).slice(0,42))}</text>
- <rect x="350" y="348" width="8" height="8" rx="4" fill="#dddddd"/>
- <text x="370" y="360" fill="#dddddd" font-size="20">${p.groups.length} public group memberships</text>
- </g></svg>`;
- return new AttachmentBuilder(await sharp(Buffer.from(svg)).png().toBuffer(),{name:'profile.png'});
+ const groups=p.groups||[],shown=groups.slice(0,16),rowH=54,top=270,height=Math.max(440,top+shown.length*rowH+86);
+ const rows=shown.map((g,n)=>{const y=top+n*rowH;const nm=esc(String(g.name).slice(0,58));const rank=esc(String(g.rank||'Member').slice(0,34));return '<rect x="48" y="'+y+'" width="1104" height="46" rx="10" fill="'+(n%2?'#171717':'#202020')+'"/><text x="70" y="'+(y+29)+'" fill="#eeeeee" font-size="20" font-weight="bold">'+nm+'</text><text x="1128" y="'+(y+29)+'" fill="#aaaaaa" font-size="18" text-anchor="end">'+rank+'</text>';}).join('');
+ const extra=groups.length>shown.length?'<text x="600" y="'+(top+shown.length*rowH+28)+'" fill="#aaaaaa" font-size="17" text-anchor="middle">+'+(groups.length-shown.length)+' more memberships · see attached file</text>':'';
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="'+height+'" viewBox="0 0 1200 '+height+'"><rect x="3" y="3" width="1194" height="'+(height-6)+'" rx="28" fill="#111111" stroke="#dddddd" stroke-width="4"/><path d="M35 37 H1165" stroke="#dddddd" stroke-opacity=".35" stroke-width="2"/>'+(avatar?'<clipPath id="av"><rect x="48" y="64" width="150" height="150" rx="22"/></clipPath><image x="48" y="64" width="150" height="150" clip-path="url(#av)" xlink:href="'+avatar+'"/>':'<rect x="48" y="64" width="150" height="150" rx="22" fill="#292929"/>')+'<g font-family="DejaVu Sans, sans-serif"><text x="230" y="91" fill="#dddddd" font-size="21" font-weight="bold">XTRIGGERBOT  /  ROBLOX GROUP CHECK</text><text x="230" y="145" fill="#ffffff" font-size="42" font-weight="bold">'+esc(p.username)+'</text><text x="230" y="184" fill="#aaaaaa" font-size="20">USER ID  ·  '+esc(p.roblox_id)+'</text><text x="1150" y="220" fill="#dddddd" font-size="19" text-anchor="end">'+groups.length+' PUBLIC GROUPS</text><path d="M48 240 H1152" stroke="#555555" stroke-width="2"/><text x="70" y="258" fill="#aaaaaa" font-size="14" font-weight="bold">GROUP</text><text x="1128" y="258" fill="#aaaaaa" font-size="14" font-weight="bold" text-anchor="end">RANK</text>'+rows+extra+(groups.length?'':'<text x="600" y="'+(top+42)+'" fill="#aaaaaa" font-size="22" text-anchor="middle">No public group memberships found</text>')+'</g></svg>';
+ return new AttachmentBuilder(await sharp(Buffer.from(svg)).png().toBuffer(),{name:'roblox-groups.png'});
 }
-async function show(i,u,account=null){let p=account?{roblox_id:String(account.id),username:account.name,groups:await getGroups(account.id)}:await profile(i.guildId,i.options.getString('roblox'));if(!p)return {content:'Roblox profile unavailable.'};let lines=groupLines(p.groups);let chunks=[];let current='';for(const line of lines){if(current.length+line.length>3300){chunks.push(current);current='';}current+=line+'\n';}if(current)chunks.push(current);return {files:[await card(p,i.guildId)],embeds:[embed('Roblox groups',(icon('group')+' **'+p.username+'**\n'+(chunks[0]||'No public groups found.')).trim()).setImage('attachment://profile.png')],components:chunks.length>1?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('groups:'+p.roblox_id+':1').setLabel('Next groups').setStyle(ButtonStyle.Secondary))]:[],_chunks:chunks};}
+async function show(i,u,account=null){
+ let p=account?{roblox_id:String(account.id),username:account.name,groups:await getGroups(account.id)}:await profile(i.guildId,i.options.getString('roblox'));
+ if(!p)return {content:'Roblox profile unavailable.'};
+ const all=p.groups||[],lines=all.map((g,n)=>(n+1)+'. '+g.name+' — '+g.rank+' ('+g.url+')').join('\n');
+ const files=[await card(p,i.guildId)];
+ if(all.length>16)files.push(new AttachmentBuilder(Buffer.from(lines),{name:'all-roblox-groups.txt'}));
+ const description='> **'+p.username+'** · '+all.length+' public group memberships'+(all.length>16?'\n> First 16 shown in the image; full list attached.':'');
+ return {files,embeds:[embed('Roblox group check',description).setImage('attachment://roblox-groups.png')],_chunks:[]};
+}
 async function ticketLog(i,action,ch,owner,files=[]){
  const id=(await q('SELECT ticket_log_channel_id FROM guild_settings WHERE guild_id=$1',[i.guildId])).rows[0]?.ticket_log_channel_id;
  if(!id)return;
