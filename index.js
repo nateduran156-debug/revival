@@ -9,14 +9,24 @@ if(!process.env.DISCORD_TOKEN||!process.env.DATABASE_URL) throw Error('Set DISCO
 const db=new Pool({connectionString:process.env.DATABASE_URL});
 let emojis={};
 const roleIds=key=>(process.env[key]||'').split(',').map(x=>x.trim()).filter(Boolean);
-const hasWhitelist=(i,section)=>{
+async function hasWhitelist(i,section){
  const roles=i.member?.roles?.cache;
- if(!roles)return false;
- const allowed=[...roleIds('WHITELIST_ALL_ROLE_IDS'),...roleIds('WHITELIST_'+section.toUpperCase()+'_ROLE_IDS')];
- return allowed.some(id=>roles.has(id));
-};
+ const roleAllowed=!!roles&&[...roleIds('WHITELIST_ALL_ROLE_IDS'),...roleIds('WHITELIST_'+section.toUpperCase()+'_ROLE_IDS')].some(id=>roles.has(id));
+ if(roleAllowed)return true;
+ const rows=(await q('SELECT section FROM user_whitelists WHERE guild_id=$1 AND user_id=$2',[i.guildId,i.user.id])).rows;
+ const sections=new Set(rows.map(x=>x.section));
+ if(sections.has('FOUNDER'))return true;
+ if(sections.has('RWL')&&['ROBLOX','MODERATION','RWL'].includes(section))return true;
+ return sections.has(section);
+}
+async function isFounder(i){
+ if(roleIds('FOUNDER_USER_IDS').includes(i.user.id))return true;
+ const roles=i.member?.roles?.cache;
+ if(roles&&[...roleIds('WHITELIST_ALL_ROLE_IDS'),...roleIds('WHITELIST_FOUNDER_ROLE_IDS')].some(id=>roles.has(id)))return true;
+ const row=(await q("SELECT 1 FROM user_whitelists WHERE guild_id=$1 AND user_id=$2 AND section='FOUNDER'",[i.guildId,i.user.id])).rows[0];
+ return !!row;
+}
 const commandSection=name=>({
- ocr:'OCR',
  ticketpanel:'TICKETS',ticketclose:'TICKETS',ticket:'TICKETS',
  profile:'ROBLOX',check:'ROBLOX',rankcheck:'ROBLOX',group:'ROBLOX',setgroup:'ROBLOX',
  blacklist:'MODERATION',verify:'MODERATION',unverify:'MODERATION',verifiedrole:'MODERATION',
@@ -35,7 +45,6 @@ const userOpt=o=>o.setName('user').setDescription('Discord member').setRequired(
 const str=(o)=>o.setName('roblox').setDescription('Roblox username').setRequired(true);
 const commands=[];
 function cmd(name,desc,opts){let c=new SlashCommandBuilder().setName(name).setDescription(desc);if(opts) opts(c);commands.push(c.toJSON());}
-cmd('ocr','Extract visible text from an image or video',c=>c.addAttachmentOption(o=>o.setName('image').setDescription('Image or video to scan').setRequired(true)));
 cmd('ticketpanel','Post the ticket panel');
 cmd('ticketclose','Close the current ticket');
 cmd('logchannel','Configure ticket logs',c=>c.addSubcommand(x=>x.setName('set').setDescription('Set ticket log channel').addChannelOption(o=>o.setName('channel').setDescription('Log channel').addChannelTypes(ChannelType.GuildText).setRequired(true))).addSubcommand(x=>x.setName('view').setDescription('Show log channel')).addSubcommand(x=>x.setName('clear').setDescription('Disable ticket logs')));
@@ -51,6 +60,9 @@ cmd('verify','Mark member verified',c=>c.addUserOption(userOpt));
 cmd('unverify','Remove verified role',c=>c.addUserOption(userOpt));
 cmd('staff','Show staff activity');
 cmd('history','Show member audit history',c=>c.addUserOption(userOpt));
+cmd('rwl','Add a member to the Roblox/moderation whitelist',c=>c.addUserOption(userOpt));
+cmd('founder','Add or remove a founder whitelist member',c=>c.addUserOption(userOpt).addStringOption(o=>o.setName('action').setDescription('Add or remove founder access').setRequired(false).addChoices({name:'add',value:'add'},{name:'remove',value:'remove'})));
+cmd('wl','Generate a whitelist report image',c=>c.addUserOption(o=>o.setName('user').setDescription('Member to inspect').setRequired(false)));
 async function audit(i,action,target){await q('INSERT INTO audit(guild_id,actor,target,action) VALUES($1,$2,$3,$4)',[i.guildId,i.user.id,target,action]);try{const id=(await q('SELECT ticket_log_channel_id FROM guild_settings WHERE guild_id=$1',[i.guildId])).rows[0]?.ticket_log_channel_id;if(id)await sendLog(i.guild,id,'Management action',i.user.id,'Action: '+action+'\nTarget: '+target+'\nChannel: '+i.channelId);}catch(e){console.error('Audit delivery failed',e.message);}}
 async function roblox(name){let r=await fetch('https://users.roblox.com/v1/usernames/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usernames:[name],excludeBannedUsers:false})});if(!r.ok)throw Error('Roblox lookup failed');let u=(await r.json()).data[0];if(!u)throw Error('Roblox user not found');return u;}
 async function profile(g,username){const u=await roblox(username);return {roblox_id:String(u.id),username:u.name,groups:await getGroups(u.id)};}
@@ -102,86 +114,48 @@ async function closeTicket(i){
 async function ticket(i,account){let existing=i.guild.channels.cache.find(c=>c.topic==='revival:'+i.user.id);if(existing)return i.editReply({content:'Your ticket is already open: '+existing});let ch=await i.guild.channels.create({name:'ticket-'+i.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,60),type:ChannelType.GuildText,parent:process.env.TICKET_CATEGORY_ID||undefined,topic:'revival:'+i.user.id,permissionOverwrites:[{id:i.guild.id,deny:[PermissionFlagsBits.ViewChannel]},{id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ManageChannels]},...(process.env.STAFF_ROLE_ID?[{id:process.env.STAFF_ROLE_ID,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}]:[])]});await i.editReply({content:'Ticket opened: '+ch});let p=await show(i,i.user,account);delete p._chunks;await ch.send({content:'Ticket opened by '+i.user+'\nRoblox profile submitted for review.',...p});
  const url='https://www.roblox.com/communities/579280638/1200';
  await ch.send({content:'**Roblox group**\\n'+url+'\\nPlease request to join the group, then click the button below to notify staff.',components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('I requested to join').setStyle(ButtonStyle.Secondary).setCustomId('group_requested'),new ButtonBuilder().setLabel('Open group').setStyle(ButtonStyle.Link).setURL(url))]});await ch.send({embeds:[embed('Verification review','> Staff only — review server access.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('review:server:yes').setLabel('Let in server').setEmoji(emojis.success?{id:emojis.success.match(/:(\d+)>/)?.[1]}:'✅').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('review:server:no').setLabel('Deny server').setEmoji(emojis.error?{id:emojis.error.match(/:(\d+)>/)?.[1]}:'❌').setStyle(ButtonStyle.Secondary))]});await ticketLog(i,'opened',ch,i.user.id);}
-client.once('ready',async()=>{try{await q('CREATE TABLE IF NOT EXISTS blacklist(guild_id text,id text,type text,reason text,PRIMARY KEY(guild_id,id,type)); CREATE TABLE IF NOT EXISTS audit(id bigserial PRIMARY KEY,guild_id text,actor text,target text,action text,created timestamptz DEFAULT now())');await q('CREATE TABLE IF NOT EXISTS guild_settings(guild_id text PRIMARY KEY, ticket_log_channel_id text); ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS roblox_group_id text; ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS verified_role_id text');try{emojis=await syncEmojis(client,sharp);client.revivalIcons=emojis;}catch(e){console.error('Emoji sync failed',e.message);}await client.application.commands.set(commands);console.log('Ready',client.user.tag);}catch(e){console.error(e);}});
-client.on('interactionCreate',async i=>{try{if(!i.guild)return;if(i.isButton()){if(i.customId.startsWith('review:')){if(!hasWhitelist(i,'TICKETS'))return i.reply({content:'You are not whitelisted for ticket management.',ephemeral:true});const ch=i.channel;if(!ch?.topic?.startsWith('revival:')||ch.topic.startsWith('revival:closed:'))return i.reply({content:'Open ticket required.',ephemeral:true});await i.deferReply({ephemeral:true});const [,kind,decision]=i.customId.split(':');if(kind!=='server'||!['yes','no'].includes(decision))return i.editReply('This review action is no longer available.');const owner=ch.topic.split(':')[1];const m=await i.guild.members.fetch(owner);if(decision==='no'){if(!m.kickable)return i.editReply('Bot cannot kick this member. Check role hierarchy and permissions.');await m.kick('Ticket review: '+kind+' denied');}else if(kind==='server'){const role=await verifiedRole(i.guildId);await m.roles.add(role);}await audit(i,'review '+kind+' '+decision,owner);await ch.send({embeds:[embed('Review updated','> '+kind+' — '+(decision==='yes'?'approved':'denied')+'\n> Member: <@'+owner+'>\n> Staff: <@'+i.user.id+'>')],allowedMentions:{parse:[]}});return i.editReply(kind+' review recorded.');}if(i.customId==='open_ticket'){const modal=new ModalBuilder().setCustomId('ticket_profile').setTitle('Open verification ticket').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('roblox').setLabel('Roblox username').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(20)));return await i.showModal(modal);}if(i.customId==='group_requested'){const ch=i.channel;if(!ch?.topic?.startsWith('revival:')||ch.topic.startsWith('revival:closed:'))return i.reply({content:'This button only works in an open ticket.',ephemeral:true});const owner=ch.topic.split(':')[1];if(i.user.id!==owner)return i.reply({content:'Only the person who opened this ticket can confirm the group request.',ephemeral:true});await i.update({content:'Request confirmation sent.',components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('group_requested_done').setLabel('Group request confirmed').setStyle(ButtonStyle.Secondary).setDisabled(true))]});await ch.send({content:'<@1456824205545967713> — '+i.user+' has requested to join the Roblox group.',allowedMentions:{users:['1456824205545967713']}});return;}if(i.customId==='group_requested_done')return i.reply({content:'Your group request has already been confirmed.',ephemeral:true});if(i.customId.startsWith('groups:')){if(!hasWhitelist(i,'ROBLOX'))return i.reply({content:'You are not whitelisted for Roblox lookups.',ephemeral:true});let [,uid,n]=i.customId.split(':');let p={roblox_id:uid,username:'Roblox user '+uid,groups:await getGroups(uid)};let lines=groupLines(p.groups),chunks=[],s='';for(let l of lines){if(s.length+l.length>3300){chunks.push(s);s='';}s+=l+'\n';}if(s)chunks.push(s);let k=Number(n);return i.reply({ephemeral:true,embeds:[embed('Roblox groups',(icon('group')+' **'+p.username+'**\n'+(chunks[k]||'No more groups')).trim())],components:k+1<chunks.length?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('groups:'+uid+':'+(k+1)).setLabel('Next groups').setStyle(ButtonStyle.Secondary))]:[]});}return;}
-if(i.isModalSubmit()&&i.customId==='ticket_profile'){await i.deferReply({ephemeral:true});let account=await roblox(i.fields.getTextInputValue('roblox').trim());return await ticket(i,account);}if(!i.isChatInputCommand())return;let n=i.commandName;if(!hasWhitelist(i,commandSection(n)))return i.reply({content:'You are not whitelisted for the '+commandSection(n).toLowerCase()+' commands.',ephemeral:true});await i.deferReply({ephemeral:true});let u=i.options.getUser('user'),sub=i.options.getSubcommand(false);await commandLog(i);
-if(n==='ocr'){
- const a=i.options.getAttachment('image');
- const type=(a.contentType||'').toLowerCase();
- const isImage=type.startsWith('image/')||/\.(png|jpe?g|webp|bmp|tiff?)$/i.test(a.name||'');
- const isVideo=type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg)$/i.test(a.name||'');
- if(!isImage&&!isVideo)return i.editReply('Attach a supported image or video (MP4, MOV, WEBM, MKV, AVI, PNG, JPG, or WEBP).');
- await i.editReply({content:isVideo?'Scanning the central crew-list area and checking detected names against Roblox.':'Scanning the central area and checking detected names against Roblox.'});
- const res=await fetch(a.url);if(!res.ok)throw Error('Attachment download failed.');
- const buf=Buffer.from(await res.arrayBuffer());
- const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
- const {execFile}=require('node:child_process');const {promisify}=require('node:util');const run=promisify(execFile);
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'revival-ocr-'));
- const {createWorker}=require('tesseract.js');let worker;
- try{
-  let inputs=[];
-  if(isVideo){
-   const input=path.join(dir,'input-video');await fs.writeFile(input,buf);
-   await run('ffmpeg',['-hide_banner','-loglevel','error','-vsync','0','-i',input,'-q:v','4',path.join(dir,'frame-%08d.jpg')],{timeout:900000,maxBuffer:10*1024*1024});
-   const files=(await fs.readdir(dir)).filter(x=>/^frame-\d+\.jpg$/.test(x)).sort();
-   if(!files.length)return i.editReply({content:'No readable video frames were found.'});
-   inputs=files.map((name,index)=>({file:path.join(dir,name),stamp:index+1}));
-  }else{const input=path.join(dir,'input-image');await fs.writeFile(input,buf);inputs=[{file:input,stamp:1}];}
-  worker=await createWorker('eng');
-  const candidates=new Map();
-  for(let n=0;n<inputs.length;n++){
-   const meta=await sharp(inputs[n].file).metadata();
-   if(!meta.width||!meta.height)continue;
-   // Da Hood's crew member list is in the middle of the join/view-crew menu.
-   // Scan a broad central region to avoid unrelated HUD and background text.
-   const left=Math.round(meta.width*.14),top=Math.round(meta.height*.08);
-   const width=Math.max(1,Math.round(meta.width*.72)),height=Math.max(1,Math.round(meta.height*.84));
-   const crop=await sharp(inputs[n].file).extract({left,top,width:Math.min(width,meta.width-left),height:Math.min(height,meta.height-top)})
-    .resize({width:1600,withoutEnlargement:false}).greyscale().normalize().sharpen().png().toBuffer();
-   for(const psm of ['6','11']){
-    await worker.setParameters({tessedit_pageseg_mode:psm,tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_'});
-    const {data}=await worker.recognize(crop);
-    for(const line of (data.lines||[])){
-     const confidence=Number(line.confidence||0);
-     if(confidence<20)continue;
-     const matches=String(line.text||'').match(/[A-Za-z0-9_]{3,20}/g)||[];
-     for(const raw of matches){
-      const candidate=raw.replace(/^_+|_+$/g,'');
-      if(candidate.length<3||candidate.length>20)continue;
-      const key=candidate.toLowerCase();
-      const old=candidates.get(key)||{name:candidate,confidence:0,frames:new Set()};
-      old.confidence=Math.max(old.confidence,confidence);
-      old.frames.add(inputs[n].stamp);
-      candidates.set(key,old);
-     }
-    }
-   }
-  }
-  const possible=[...candidates.values()];
-  const verified=[];
-  for(let k=0;k<possible.length;k+=10){
-   const batch=possible.slice(k,k+10);
-   const lookup=await fetch('https://users.roblox.com/v1/usernames/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usernames:batch.map(x=>x.name),excludeBannedUsers:false})});
-   if(!lookup.ok)continue;
-   const data=(await lookup.json()).data||[];
-   for(const user of data){
-    const found=batch.find(x=>x.name.toLowerCase()===String(user.name).toLowerCase());
-    if(found)verified.push({name:user.name,id:user.id,frames:found.frames.size});
-   }
-  }
-  const unique=[...new Map(verified.map(x=>[x.name.toLowerCase(),x])).values()].sort((a,b)=>a.name.localeCompare(b.name));
-  if(!unique.length){
-   const sample=possible.slice(0,8).map(x=>x.name).join(', ');
-   return i.editReply({content:'No Roblox usernames could be verified in the central crew-list area. '+(sample?'Possible OCR readings (not confirmed): '+sample+'. ':'')+'Try recording with the crew list fully open and scrolling slowly.'});
-  }
-  const lines=unique.map((x,n)=>(n+1)+'. '+x.name);
-  const out=lines.join('\n');
-  const preview=out.slice(0,3800);
-  const result=embed('Crew members detected', '>'+' **'+unique.length+' verified Roblox usernames**\n\`\`\`text\n'+preview+'\n\`\`\`');
-  result.setFooter({text:'Scanned '+inputs.length+' frames · names checked against Roblox'});
-  return i.editReply({embeds:[result],files:out.length>3800?[new AttachmentBuilder(Buffer.from(out),{name:'crew-members.txt'})]:[],allowedMentions:{parse:[]}});
- }finally{if(worker)await worker.terminate();await fs.rm(dir,{recursive:true,force:true});}
+client.once('ready',async()=>{try{await q('CREATE TABLE IF NOT EXISTS user_whitelists(guild_id text NOT NULL,user_id text NOT NULL,section text NOT NULL,added_by text NOT NULL,created_at timestamptz DEFAULT now(),PRIMARY KEY(guild_id,user_id,section)); CREATE TABLE IF NOT EXISTS blacklist(guild_id text,id text,type text,reason text,PRIMARY KEY(guild_id,id,type)); CREATE TABLE IF NOT EXISTS audit(id bigserial PRIMARY KEY,guild_id text,actor text,target text,action text,created timestamptz DEFAULT now())');await q('CREATE TABLE IF NOT EXISTS guild_settings(guild_id text PRIMARY KEY, ticket_log_channel_id text); ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS roblox_group_id text; ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS verified_role_id text');try{emojis=await syncEmojis(client,sharp);client.revivalIcons=emojis;}catch(e){console.error('Emoji sync failed',e.message);}await client.application.commands.set(commands);console.log('Ready',client.user.tag);}catch(e){console.error(e);}});
+client.on('interactionCreate',async i=>{try{if(!i.guild)return;if(i.isButton()){if(i.customId.startsWith('review:')){if(!await hasWhitelist(i,'TICKETS'))return i.reply({content:'You are not whitelisted for ticket management.',ephemeral:true});const ch=i.channel;if(!ch?.topic?.startsWith('revival:')||ch.topic.startsWith('revival:closed:'))return i.reply({content:'Open ticket required.',ephemeral:true});await i.deferReply({ephemeral:true});const [,kind,decision]=i.customId.split(':');if(kind!=='server'||!['yes','no'].includes(decision))return i.editReply('This review action is no longer available.');const owner=ch.topic.split(':')[1];const m=await i.guild.members.fetch(owner);if(decision==='no'){if(!m.kickable)return i.editReply('Bot cannot kick this member. Check role hierarchy and permissions.');await m.kick('Ticket review: '+kind+' denied');}else if(kind==='server'){const role=await verifiedRole(i.guildId);await m.roles.add(role);}await audit(i,'review '+kind+' '+decision,owner);await ch.send({embeds:[embed('Review updated','> '+kind+' — '+(decision==='yes'?'approved':'denied')+'\n> Member: <@'+owner+'>\n> Staff: <@'+i.user.id+'>')],allowedMentions:{parse:[]}});return i.editReply(kind+' review recorded.');}if(i.customId==='open_ticket'){const modal=new ModalBuilder().setCustomId('ticket_profile').setTitle('Open verification ticket').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('roblox').setLabel('Roblox username').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(20)));return await i.showModal(modal);}if(i.customId==='group_requested'){const ch=i.channel;if(!ch?.topic?.startsWith('revival:')||ch.topic.startsWith('revival:closed:'))return i.reply({content:'This button only works in an open ticket.',ephemeral:true});const owner=ch.topic.split(':')[1];if(i.user.id!==owner)return i.reply({content:'Only the person who opened this ticket can confirm the group request.',ephemeral:true});await i.update({content:'Request confirmation sent.',components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('group_requested_done').setLabel('Group request confirmed').setStyle(ButtonStyle.Secondary).setDisabled(true))]});await ch.send({content:'<@1456824205545967713> — '+i.user+' has requested to join the Roblox group.',allowedMentions:{users:['1456824205545967713']}});return;}if(i.customId==='group_requested_done')return i.reply({content:'Your group request has already been confirmed.',ephemeral:true});if(i.customId.startsWith('groups:')){if(!await hasWhitelist(i,'ROBLOX'))return i.reply({content:'You are not whitelisted for Roblox lookups.',ephemeral:true});let [,uid,n]=i.customId.split(':');let p={roblox_id:uid,username:'Roblox user '+uid,groups:await getGroups(uid)};let lines=groupLines(p.groups),chunks=[],s='';for(let l of lines){if(s.length+l.length>3300){chunks.push(s);s='';}s+=l+'\n';}if(s)chunks.push(s);let k=Number(n);return i.reply({ephemeral:true,embeds:[embed('Roblox groups',(icon('group')+' **'+p.username+'**\n'+(chunks[k]||'No more groups')).trim())],components:k+1<chunks.length?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('groups:'+uid+':'+(k+1)).setLabel('Next groups').setStyle(ButtonStyle.Secondary))]:[]});}return;}
+if(i.isModalSubmit()&&i.customId==='ticket_profile'){await i.deferReply({ephemeral:true});let account=await roblox(i.fields.getTextInputValue('roblox').trim());return await ticket(i,account);}if(!i.isChatInputCommand())return;let n=i.commandName;if(!['rwl','founder','wl'].includes(n)&&!await hasWhitelist(i,commandSection(n)))return i.reply({content:'You are not whitelisted for the '+commandSection(n).toLowerCase()+' commands.',ephemeral:true});await i.deferReply({ephemeral:true});let u=i.options.getUser('user'),sub=i.options.getSubcommand(false);await commandLog(i);
+
+if(n==='rwl'||n==='founder'){
+ if(!await isFounder(i))return i.editReply('Founder whitelist required to manage whitelist access.');
+ const target=i.options.getUser('user');
+ if(n==='rwl'){
+  await q("INSERT INTO user_whitelists(guild_id,user_id,section,added_by) VALUES($1,$2,'RWL',$3) ON CONFLICT(guild_id,user_id,section) DO UPDATE SET added_by=EXCLUDED.added_by,created_at=now()",[i.guildId,target.id,i.user.id]);
+  await audit(i,'RWL whitelist granted',target.id);
+  return i.editReply('Added '+target+' to the RWL whitelist. They can use Roblox and moderation commands and ticket review buttons.');
+ }
+ const action=i.options.getString('action')||'add';
+ if(target.id===i.user.id&&action==='remove')return i.editReply('You cannot remove your own founder access.');
+ if(action==='remove'){
+  await q("DELETE FROM user_whitelists WHERE guild_id=$1 AND user_id=$2 AND section='FOUNDER'",[i.guildId,target.id]);
+  await audit(i,'Founder whitelist removed',target.id);
+  return i.editReply('Removed '+target+' from the founder whitelist.');
+ }
+ await q("INSERT INTO user_whitelists(guild_id,user_id,section,added_by) VALUES($1,$2,'FOUNDER',$3) ON CONFLICT(guild_id,user_id,section) DO UPDATE SET added_by=EXCLUDED.added_by,created_at=now()",[i.guildId,target.id,i.user.id]);
+ await audit(i,'Founder whitelist granted',target.id);
+ return i.editReply('Added '+target+' to the founder whitelist. Founder access bypasses all command section checks.');
 }
+if(n==='wl'){
+ if(!await isFounder(i))return i.editReply('Founder whitelist required to view whitelist reports.');
+ const target=i.options.getUser('user')||i.user;
+ const rows=(await q('SELECT section,added_by,created_at FROM user_whitelists WHERE guild_id=$1 AND user_id=$2 ORDER BY section',[i.guildId,target.id])).rows;
+ const roleSections=[];
+ const roleCache=(await i.guild.members.fetch(target.id)).roles.cache;
+ if(roleIds('WHITELIST_ALL_ROLE_IDS').some(id=>roleCache.has(id)))roleSections.push('ALL SECTIONS (role)');
+ for(const section of ['OCR','TICKETS','ROBLOX','MODERATION','LOGS','FOUNDER']){
+  if(roleIds('WHITELIST_'+section+'_ROLE_IDS').some(id=>roleCache.has(id)))roleSections.push(section+' (role)');
+ }
+ const entries=[...rows.map(x=>({section:x.section,by:x.added_by})),...roleSections.map(x=>({section:x.section,by:'Role configuration'}))];
+ const labels=entries.map(x=>x.section==='RWL'?'RWL · Roblox + Moderation':x.section);
+ const lines=labels.length?labels.map((x,k)=>'<text x="72" y="'+(245+k*58)+'" fill="#eeeeee" font-size="24" font-weight="bold">'+String(k+1).padStart(2,'0')+'  '+x.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</text><text x="1125" y="'+(245+k*58)+'" fill="#999999" font-size="16" text-anchor="end">by '+(entries[k].by==='Role configuration'?'ROLE':entries[k].by)+'</text>').join(''):'<text x="600" y="260" fill="#aaaaaa" font-size="24" text-anchor="middle">No whitelist entries</text>';
+ const height=Math.max(360,310+entries.length*58);
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="'+height+'" viewBox="0 0 1200 '+height+'"><rect x="4" y="4" width="1192" height="'+(height-8)+'" rx="28" fill="#111111" stroke="#dddddd" stroke-width="4"/><text x="64" y="88" fill="#dddddd" font-size="22" font-family="DejaVu Sans" font-weight="bold">XTRIGGERBOT  /  WHITELIST REPORT</text><text x="64" y="158" fill="#ffffff" font-size="38" font-family="DejaVu Sans" font-weight="bold">'+target.username.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</text><text x="64" y="195" fill="#999999" font-size="18" font-family="DejaVu Sans">DISCORD ID  ·  '+target.id+'</text><path d="M64 215 H1136" stroke="#555555" stroke-width="2"/><g font-family="DejaVu Sans">'+lines+'</g></svg>';
+ const file=new AttachmentBuilder(await sharp(Buffer.from(svg)).png().toBuffer(),{name:'whitelist-report.png'});
+ return i.editReply({embeds:[embed('Whitelist report','> **'+target.username+'** · '+entries.length+' whitelist entries').setImage('attachment://whitelist-report.png')],files:[file]});
+}
+
 if(n==='logchannel'){
 
  if(sub==='set'){const ch=i.options.getChannel('channel');const me=await i.guild.members.fetchMe();if(!ch.permissionsFor(me)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))return i.editReply('Give the bot View Channel, Send Messages and Embed Links in that channel first.');
