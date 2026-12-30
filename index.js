@@ -22,7 +22,7 @@ const userOpt=o=>o.setName('user').setDescription('Discord member').setRequired(
 const str=(o)=>o.setName('roblox').setDescription('Roblox username').setRequired(true);
 const commands=[];
 function cmd(name,desc,opts){let c=new SlashCommandBuilder().setName(name).setDescription(desc);if(opts) opts(c);commands.push(c.toJSON());}
-cmd('ocr','Extract text from an attached image',c=>c.addAttachmentOption(o=>o.setName('image').setDescription('Image to read').setRequired(true)));
+cmd('ocr','Extract visible text from an image or video',c=>c.addAttachmentOption(o=>o.setName('image').setDescription('Image or video to scan').setRequired(true)));
 cmd('ticketpanel','Post the ticket panel');
 cmd('ticketclose','Close the current ticket');
 cmd('logchannel','Configure ticket logs',c=>c.addSubcommand(x=>x.setName('set').setDescription('Set ticket log channel').addChannelOption(o=>o.setName('channel').setDescription('Log channel').addChannelTypes(ChannelType.GuildText).setRequired(true))).addSubcommand(x=>x.setName('view').setDescription('Show log channel')).addSubcommand(x=>x.setName('clear').setDescription('Disable ticket logs')));
@@ -99,7 +99,42 @@ async function ticket(i,account){let existing=i.guild.channels.cache.find(c=>c.t
 client.once('ready',async()=>{try{await q('CREATE TABLE IF NOT EXISTS blacklist(guild_id text,id text,type text,reason text,PRIMARY KEY(guild_id,id,type)); CREATE TABLE IF NOT EXISTS audit(id bigserial PRIMARY KEY,guild_id text,actor text,target text,action text,created timestamptz DEFAULT now())');await q('CREATE TABLE IF NOT EXISTS guild_settings(guild_id text PRIMARY KEY, ticket_log_channel_id text); ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS roblox_group_id text; ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS verified_role_id text');try{emojis=await syncEmojis(client,sharp);client.revivalIcons=emojis;}catch(e){console.error('Emoji sync failed',e.message);}await client.application.commands.set(commands);console.log('Ready',client.user.tag);}catch(e){console.error(e);}});
 client.on('interactionCreate',async i=>{try{if(!i.guild)return;if(i.isButton()){if(i.customId.startsWith('review:')){if(!staff(i))return i.reply({content:'Staff only.',ephemeral:true});const ch=i.channel;if(!ch?.topic?.startsWith('revival:')||ch.topic.startsWith('revival:closed:'))return i.reply({content:'Open ticket required.',ephemeral:true});await i.deferReply({ephemeral:true});const [,kind,decision]=i.customId.split(':');if(kind!=='server'||!['yes','no'].includes(decision))return i.editReply('This review action is no longer available.');const owner=ch.topic.split(':')[1];const m=await i.guild.members.fetch(owner);if(decision==='no'){if(!m.kickable)return i.editReply('Bot cannot kick this member. Check role hierarchy and permissions.');await m.kick('Ticket review: '+kind+' denied');}else if(kind==='server'){const role=await verifiedRole(i.guildId);await m.roles.add(role);}await audit(i,'review '+kind+' '+decision,owner);await ch.send({embeds:[embed('Review updated','> '+kind+' — '+(decision==='yes'?'approved':'denied')+'\n> Member: <@'+owner+'>\n> Staff: <@'+i.user.id+'>')],allowedMentions:{parse:[]}});return i.editReply(kind+' review recorded.');}if(i.customId==='open_ticket'){const modal=new ModalBuilder().setCustomId('ticket_profile').setTitle('Open verification ticket').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('roblox').setLabel('Roblox username').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(20)));return await i.showModal(modal);}if(i.customId.startsWith('groups:')){if(!staff(i))return i.reply({content:'Staff only.',ephemeral:true});let [,uid,n]=i.customId.split(':');let p={roblox_id:uid,username:'Roblox user '+uid,groups:await getGroups(uid)};let lines=groupLines(p.groups),chunks=[],s='';for(let l of lines){if(s.length+l.length>3300){chunks.push(s);s='';}s+=l+'\n';}if(s)chunks.push(s);let k=Number(n);return i.reply({ephemeral:true,embeds:[embed('Roblox groups',(icon('group')+' **'+p.username+'**\n'+(chunks[k]||'No more groups')).trim())],components:k+1<chunks.length?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('groups:'+uid+':'+(k+1)).setLabel('Next groups').setStyle(ButtonStyle.Secondary))]:[]});}return;}
 if(i.isModalSubmit()&&i.customId==='ticket_profile'){await i.deferReply({ephemeral:true});let account=await roblox(i.fields.getTextInputValue('roblox').trim());return await ticket(i,account);}if(!i.isChatInputCommand())return;if(!staff(i))return i.reply({content:'Staff only.',ephemeral:true});await i.deferReply({ephemeral:true});let n=i.commandName,u=i.options.getUser('user'),sub=i.options.getSubcommand(false);await commandLog(i);
-if(n==='ocr'){const a=i.options.getAttachment('image');if(!a.contentType?.startsWith('image/')||a.size>8*1024*1024)return i.editReply('Attach an image under 8 MB.');const res=await fetch(a.url);if(!res.ok)throw Error('Image download failed');const buf=Buffer.from(await res.arrayBuffer());const {createWorker}=require('tesseract.js');const worker=await createWorker('eng');try{const {data}=await worker.recognize(buf);const out=data.text.trim();if(!out)return i.editReply('No text detected.');const preview=out.slice(0,3800).replace(/```/g,'ˋˋˋ');const result=embed('Extracted text:','```text\\n'+preview+'\\n```');if(out.length>3800)result.setFooter({text:'Preview shortened. Full extracted text is attached.'});return i.editReply({embeds:[result],files:out.length>3800?[new AttachmentBuilder(Buffer.from(out),{name:'extracted-text.txt'})]:[],allowedMentions:{parse:[]}});}finally{await worker.terminate();}}
+if(n==='ocr'){
+ const a=i.options.getAttachment('image');
+ const type=(a.contentType||'').toLowerCase();
+ const isImage=type.startsWith('image/')||/\\.(png|jpe?g|webp|bmp|tiff?)$/i.test(a.name||'');
+ const isVideo=type.startsWith('video/')||/\\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg)$/i.test(a.name||'');
+ if(!isImage&&!isVideo)return i.editReply('Attach a supported image or video (MP4, MOV, WEBM, MKV, AVI, PNG, JPG, or WEBP).');
+ await i.editReply({content:isVideo?'Scanning every video frame for visible text. Longer videos may take a while.':'Scanning image for text.'});
+ const res=await fetch(a.url);if(!res.ok)throw Error('Attachment download failed.');
+ const buf=Buffer.from(await res.arrayBuffer());
+ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+ const {execFile}=require('node:child_process');const {promisify}=require('node:util');const run=promisify(execFile);
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'revival-ocr-'));
+ const {createWorker}=require('tesseract.js');let worker;
+ try{
+  let inputs=[];
+  if(isVideo){
+   const input=path.join(dir,'input-video');await fs.writeFile(input,buf);
+   await run('ffmpeg',['-hide_banner','-loglevel','error','-i',input,'-vsync','0','-q:v','4',path.join(dir,'frame-%08d.jpg')],{timeout:900000,maxBuffer:10*1024*1024});
+   const files=(await fs.readdir(dir)).filter(x=>/^frame-\\d+\\.jpg$/.test(x)).sort();
+   if(!files.length)return i.editReply({content:'No readable video frames were found.'});
+   inputs=files.map((name,index)=>({file:path.join(dir,name),stamp:index}));
+  }else{const input=path.join(dir,'input-image');await fs.writeFile(input,buf);inputs=[{file:input,stamp:0}];}
+  worker=await createWorker('eng');
+  const found=[];let previous='';
+  for(let n=0;n<inputs.length;n++){
+   const {data}=await worker.recognize(inputs[n].file);const textOut=(data.text||'').replace(/\\s+/g,' ').trim();
+   if(textOut&&textOut!==previous){found.push(isVideo?'[Frame '+(n+1)+'] '+textOut:textOut);previous=textOut;}
+  }
+  const out=found.join('\\n');
+  if(!out)return i.editReply({content:'No visible text detected in the '+(isVideo?'video frames.':'image.')});
+  const preview=out.slice(0,3800).replace(/```/g,'ˋˋˋ');
+  const result=embed('Extracted text:','```text\\n'+preview+'\\n```');
+  if(out.length>3800)result.setFooter({text:'Preview shortened. Full OCR output is attached.'});
+  return i.editReply({content:isVideo?'Scanned '+inputs.length+' video frames. OCR may still miss small, blurred, or fast-changing text.':'',embeds:[result],files:out.length>3800?[new AttachmentBuilder(Buffer.from(out),{name:'extracted-text.txt'})]:[],allowedMentions:{parse:[]}});
+ }finally{if(worker)await worker.terminate();await fs.rm(dir,{recursive:true,force:true});}
+}
 if(n==='logchannel'){
  if(!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild))return i.editReply('Manage Server permission required.');
  if(sub==='set'){const ch=i.options.getChannel('channel');const me=await i.guild.members.fetchMe();if(!ch.permissionsFor(me)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))return i.editReply('Give the bot View Channel, Send Messages and Embed Links in that channel first.');
