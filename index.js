@@ -96,7 +96,15 @@ async function show(i,u,account=null){
  if(!p)return {content:'Roblox profile unavailable.'};
  const url='https://www.roblox.com/users/'+encodeURIComponent(p.roblox_id)+'/profile';
  const file=await card(p,i.guildId);
- return {files:[file],embeds:[embed('Roblox account','> **'+p.username+'**\n> User ID: `'+p.roblox_id+'`\n> [Open Roblox profile]('+url+')').setURL(url).setImage('attachment://roblox-account.png')]};
+ let memberships=[];
+ try{memberships=await getGroups(p.roblox_id);}catch(e){console.error('Roblox group lookup failed',e.message);}
+ const groupLines=memberships.slice(0,12).map(g=>'[**'+String(g.name).replace(/[\[\]]/g,'')+'**]('+g.url+') — '+g.rank);
+ if(memberships.length>12)groupLines.push('_and '+(memberships.length-12)+' more groups_');
+ const groupsText=groupLines.length?groupLines.join('\n'):'No public group memberships found.';
+ const accountEmbed=embed('Roblox account','> **'+p.username+'**\n> User ID: '+p.roblox_id+'\n> [Open Roblox profile]('+url+')')
+  .setURL(url).setImage('attachment://roblox-account.png')
+  .addFields({name:'Group memberships · '+memberships.length,value:groupsText.slice(0,1024)});
+ return {files:[file],embeds:[accountEmbed]};
 }
 async function ticketLog(i,action,ch,owner,files=[]){
  const id=(await q('SELECT ticket_log_channel_id FROM guild_settings WHERE guild_id=$1',[i.guildId])).rows[0]?.ticket_log_channel_id;
