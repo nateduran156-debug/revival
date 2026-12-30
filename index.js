@@ -102,10 +102,10 @@ if(i.isModalSubmit()&&i.customId==='ticket_profile'){await i.deferReply({ephemer
 if(n==='ocr'){
  const a=i.options.getAttachment('image');
  const type=(a.contentType||'').toLowerCase();
- const isImage=type.startsWith('image/')||/\\.(png|jpe?g|webp|bmp|tiff?)$/i.test(a.name||'');
- const isVideo=type.startsWith('video/')||/\\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg)$/i.test(a.name||'');
+ const isImage=type.startsWith('image/')||/\.(png|jpe?g|webp|bmp|tiff?)$/i.test(a.name||'');
+ const isVideo=type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg)$/i.test(a.name||'');
  if(!isImage&&!isVideo)return i.editReply('Attach a supported image or video (MP4, MOV, WEBM, MKV, AVI, PNG, JPG, or WEBP).');
- await i.editReply({content:isVideo?'Scanning every video frame for visible text. Longer videos may take a while.':'Scanning image for text.'});
+ await i.editReply({content:isVideo?'Scanning the central crew-list area and checking detected names against Roblox.':'Scanning the central area and checking detected names against Roblox.'});
  const res=await fetch(a.url);if(!res.ok)throw Error('Attachment download failed.');
  const buf=Buffer.from(await res.arrayBuffer());
  const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
@@ -116,23 +116,64 @@ if(n==='ocr'){
   let inputs=[];
   if(isVideo){
    const input=path.join(dir,'input-video');await fs.writeFile(input,buf);
-   await run('ffmpeg',['-hide_banner','-loglevel','error','-i',input,'-vsync','0','-q:v','4',path.join(dir,'frame-%08d.jpg')],{timeout:900000,maxBuffer:10*1024*1024});
-   const files=(await fs.readdir(dir)).filter(x=>/^frame-\\d+\\.jpg$/.test(x)).sort();
+   await run('ffmpeg',['-hide_banner','-loglevel','error','-vsync','0','-i',input,'-q:v','4',path.join(dir,'frame-%08d.jpg')],{timeout:900000,maxBuffer:10*1024*1024});
+   const files=(await fs.readdir(dir)).filter(x=>/^frame-\d+\.jpg$/.test(x)).sort();
    if(!files.length)return i.editReply({content:'No readable video frames were found.'});
-   inputs=files.map((name,index)=>({file:path.join(dir,name),stamp:index}));
-  }else{const input=path.join(dir,'input-image');await fs.writeFile(input,buf);inputs=[{file:input,stamp:0}];}
+   inputs=files.map((name,index)=>({file:path.join(dir,name),stamp:index+1}));
+  }else{const input=path.join(dir,'input-image');await fs.writeFile(input,buf);inputs=[{file:input,stamp:1}];}
   worker=await createWorker('eng');
-  const found=[];let previous='';
+  const candidates=new Map();
   for(let n=0;n<inputs.length;n++){
-   const {data}=await worker.recognize(inputs[n].file);const textOut=(data.text||'').replace(/\\s+/g,' ').trim();
-   if(textOut&&textOut!==previous){found.push(isVideo?'[Frame '+(n+1)+'] '+textOut:textOut);previous=textOut;}
+   const meta=await sharp(inputs[n].file).metadata();
+   if(!meta.width||!meta.height)continue;
+   // Da Hood's crew member list is in the middle of the join/view-crew menu.
+   // Scan a broad central region to avoid unrelated HUD and background text.
+   const left=Math.round(meta.width*.14),top=Math.round(meta.height*.08);
+   const width=Math.max(1,Math.round(meta.width*.72)),height=Math.max(1,Math.round(meta.height*.84));
+   const crop=await sharp(inputs[n].file).extract({left,top,width:Math.min(width,meta.width-left),height:Math.min(height,meta.height-top)})
+    .resize({width:1600,withoutEnlargement:false}).greyscale().normalize().sharpen().png().toBuffer();
+   for(const psm of ['6','11']){
+    await worker.setParameters({tessedit_pageseg_mode:psm,tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_'});
+    const {data}=await worker.recognize(crop);
+    for(const line of (data.lines||[])){
+     const confidence=Number(line.confidence||0);
+     if(confidence<20)continue;
+     const matches=String(line.text||'').match(/[A-Za-z0-9_]{3,20}/g)||[];
+     for(const raw of matches){
+      const candidate=raw.replace(/^_+|_+$/g,'');
+      if(candidate.length<3||candidate.length>20)continue;
+      const key=candidate.toLowerCase();
+      const old=candidates.get(key)||{name:candidate,confidence:0,frames:new Set()};
+      old.confidence=Math.max(old.confidence,confidence);
+      old.frames.add(inputs[n].stamp);
+      candidates.set(key,old);
+     }
+    }
+   }
   }
-  const out=found.join('\\n');
-  if(!out)return i.editReply({content:'No visible text detected in the '+(isVideo?'video frames.':'image.')});
-  const preview=out.slice(0,3800).replace(/```/g,'ˋˋˋ');
-  const result=embed('Extracted text:','```text\\n'+preview+'\\n```');
-  if(out.length>3800)result.setFooter({text:'Preview shortened. Full OCR output is attached.'});
-  return i.editReply({content:isVideo?'Scanned '+inputs.length+' video frames. OCR may still miss small, blurred, or fast-changing text.':'',embeds:[result],files:out.length>3800?[new AttachmentBuilder(Buffer.from(out),{name:'extracted-text.txt'})]:[],allowedMentions:{parse:[]}});
+  const possible=[...candidates.values()];
+  const verified=[];
+  for(let k=0;k<possible.length;k+=10){
+   const batch=possible.slice(k,k+10);
+   const lookup=await fetch('https://users.roblox.com/v1/usernames/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usernames:batch.map(x=>x.name),excludeBannedUsers:false})});
+   if(!lookup.ok)continue;
+   const data=(await lookup.json()).data||[];
+   for(const user of data){
+    const found=batch.find(x=>x.name.toLowerCase()===String(user.name).toLowerCase());
+    if(found)verified.push({name:user.name,id:user.id,frames:found.frames.size});
+   }
+  }
+  const unique=[...new Map(verified.map(x=>[x.name.toLowerCase(),x])).values()].sort((a,b)=>a.name.localeCompare(b.name));
+  if(!unique.length){
+   const sample=possible.slice(0,8).map(x=>x.name).join(', ');
+   return i.editReply({content:'No Roblox usernames could be verified in the central crew-list area. '+(sample?'Possible OCR readings (not confirmed): '+sample+'. ':'')+'Try recording with the crew list fully open and scrolling slowly.'});
+  }
+  const lines=unique.map((x,n)=>(n+1)+'. '+x.name);
+  const out=lines.join('\n');
+  const preview=out.slice(0,3800);
+  const result=embed('Crew members detected', '>'+' **'+unique.length+' verified Roblox usernames**\n\`\`\`text\n'+preview+'\n\`\`\`');
+  result.setFooter({text:'Scanned '+inputs.length+' frames · names checked against Roblox'});
+  return i.editReply({embeds:[result],files:out.length>3800?[new AttachmentBuilder(Buffer.from(out),{name:'crew-members.txt'})]:[],allowedMentions:{parse:[]}});
  }finally{if(worker)await worker.terminate();await fs.rm(dir,{recursive:true,force:true});}
 }
 if(n==='logchannel'){
