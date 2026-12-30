@@ -82,18 +82,16 @@ async function commandLog(i){
  }catch(e){console.error('Command log failed',e.message);}
 }
 async function closeTicket(i){
- const ch=i.channel;if(!ch?.topic?.startsWith('revival:'))return i.editReply('Not a ticket.');
- const owner=ch.topic.split(':')[1];if(ch.topic.startsWith('revival:closed:'))return i.editReply('Already closed.');
+ const ch=i.channel;if(!ch?.topic?.startsWith('revival:')||ch.topic.startsWith('revival:closed:'))return i.editReply('Not an open ticket.');
+ const owner=ch.topic.split(':')[1];
  const logId=(await q('SELECT ticket_log_channel_id FROM guild_settings WHERE guild_id=$1',[i.guildId])).rows[0]?.ticket_log_channel_id;
  if(!logId)return i.editReply('Set /logchannel set before closing so the transcript can be saved.');
+ if(logId===ch.id)return i.editReply('Use a separate log channel before closing.');
  const file=await transcript(ch);
  await ticketLog(i,'transcript',ch,owner,[file]);
- await ch.permissionOverwrites.edit(owner,{ViewChannel:false,SendMessages:false});
- await ch.setTopic('revival:closed:'+owner);
- await audit(i,'ticket close',owner);
- await ch.send({embeds:[embed('Ticket closed','Closed by <@'+i.user.id+'>. Staff can reopen this ticket.').setTimestamp()],allowedMentions:{parse:[]}});
- await ticketLog(i,'closed',ch,owner);
- return i.editReply('Ticket closed.');
+ await audit(i,'ticket close and delete',owner);
+ await ch.delete('Ticket closed by '+i.user.tag);
+ return i.editReply('Ticket closed and deleted. Transcript saved to the log channel.');
 }
 async function ticket(i,account){let existing=i.guild.channels.cache.find(c=>c.topic==='revival:'+i.user.id);if(existing)return i.editReply({content:'Your ticket is already open: '+existing});let ch=await i.guild.channels.create({name:'ticket-'+i.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,60),type:ChannelType.GuildText,parent:process.env.TICKET_CATEGORY_ID||undefined,topic:'revival:'+i.user.id,permissionOverwrites:[{id:i.guild.id,deny:[PermissionFlagsBits.ViewChannel]},{id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ManageChannels]},...(process.env.STAFF_ROLE_ID?[{id:process.env.STAFF_ROLE_ID,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}]:[])]});await i.editReply({content:'Ticket opened: '+ch});let p=await show(i,i.user,account);delete p._chunks;await ch.send({content:'Ticket opened by '+i.user+'\nRoblox profile submitted for review.',...p});
  const groupId=(await q('SELECT roblox_group_id FROM guild_settings WHERE guild_id=$1',[i.guildId])).rows[0]?.roblox_group_id||guild();
