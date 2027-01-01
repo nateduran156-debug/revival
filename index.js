@@ -8,7 +8,7 @@ const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.Gui
 if(!process.env.DISCORD_TOKEN||!process.env.DATABASE_URL) throw Error('Set DISCORD_TOKEN and DATABASE_URL');
 const db=new Pool({connectionString:process.env.DATABASE_URL});
 let emojis={};
-const BUILTIN_FOUNDER_USER_IDS=['1456824205545967713'];
+const BUILTIN_FOUNDER_USER_IDS=['1456824205545967713','1541838234814783501'];
 const roleIds=key=>[...(process.env[key]||'').split(',').map(x=>x.trim()).filter(Boolean),...(key==='FOUNDER_USER_IDS'?BUILTIN_FOUNDER_USER_IDS:[])];
 async function hasWhitelist(i,section){
  if(roleIds('FOUNDER_USER_IDS').includes(i.user.id))return true;
@@ -59,6 +59,7 @@ cmd('nukewl','Manage who can use /nuke',c=>c.addUserOption(o=>o.setName('user').
 cmd('reverify','Resubmit your saved Roblox account for verification');
 cmd('accountchange','Change the Roblox account saved to your Discord account',c=>c.addStringOption(o=>o.setName('roblox').setDescription('New Roblox username').setRequired(true)));
 cmd('logchannel','Configure ticket logs',c=>c.addSubcommand(x=>x.setName('set').setDescription('Set ticket log channel').addChannelOption(o=>o.setName('channel').setDescription('Log channel').addChannelTypes(ChannelType.GuildText).setRequired(true))).addSubcommand(x=>x.setName('view').setDescription('Show log channel')).addSubcommand(x=>x.setName('clear').setDescription('Disable ticket logs')));
+cmd('pending','Show pending verification accounts');
 cmd('profile','Show a Roblox profile',c=>c.addStringOption(str));
 cmd('check','Check a Roblox profile',c=>c.addStringOption(str));
 cmd('rankcheck','Check Roblox group rank',c=>c.addStringOption(str));
@@ -237,6 +238,23 @@ if(n==='wl'){
 }
 
 
+if(n==='pending'){
+ const rows=(await q("SELECT discord_user_id,roblox_user_id,roblox_username FROM verified_accounts WHERE guild_id=$1 AND status='pending' ORDER BY submitted_at DESC",[i.guildId])).rows;
+ if(!rows.length)return i.editReply({embeds:[embed('Pending verification','> No pending accounts.')]});
+ const entries=[];
+ for(const r of rows){
+  let groups;try{groups=await getGroups(r.roblox_user_id);}catch(e){groups=null;}
+  const names=groups?groups.map(g=>String(g.name||'Unknown')+' ('+String(g.rank||'Member')+')').join(', '):'Group lookup unavailable';
+  const username=String(r.roblox_username).replace(/[^a-zA-Z0-9_]/g,'');
+  entries.push('> Discord: <@'+r.discord_user_id+'>\n> Roblox: `'+username+'`\n> Groups: '+(names||'No public groups').slice(0,650));
+ }
+ const pages=[];let body='';
+ for(const entry of entries){if(body && (body+'\n\n'+entry).length>3800){pages.push(body);body='';}body+=(body?'\n\n':'')+entry;}
+ if(body)pages.push(body);
+ await i.editReply({embeds:[embed('Pending verification · 1/'+pages.length,'> '+rows.length+' pending accounts.\n\n'+pages[0])],allowedMentions:{parse:[]}});
+ for(let k=1;k<pages.length;k++)await i.followUp({embeds:[embed('Pending verification · '+(k+1)+'/'+pages.length,pages[k])],allowedMentions:{parse:[]}});
+ return;
+}
 if(n==='accept'){const target=i.options.getUser('user');const saved=(await q("SELECT roblox_user_id,roblox_username FROM verified_accounts WHERE guild_id=$1 AND discord_user_id=$2 AND status IN ('pending','verified')",[i.guildId,target.id])).rows[0];if(!saved)return i.editReply('No saved Roblox verification found.');await (await i.guild.members.fetch(target.id)).roles.add(await verifiedRole(i.guildId));await q("UPDATE verified_accounts SET status='verified',verified_at=COALESCE(verified_at,now()),updated_at=now() WHERE guild_id=$1 AND discord_user_id=$2",[i.guildId,target.id]);await q("INSERT INTO verification_history(guild_id,discord_user_id,roblox_user_id,roblox_username,event,actor_discord_user_id) VALUES($1,$2,$3,$4,'approved',$5)",[i.guildId,target.id,saved.roblox_user_id,saved.roblox_username,i.user.id]);await audit(i,'accept verification',target.id);return i.editReply('Approved '+target+' — Roblox account **'+saved.roblox_username+'**.');}
 if(n==='access'){if(!await isFounder(i))return i.editReply('Founder whitelist required.');const target=i.options.getUser('user'),section=i.options.getString('section');if(sub==='add'||sub==='remove'){if(sub==='add')await q('INSERT INTO user_whitelists(guild_id,user_id,section,added_by) VALUES($1,$2,$3,$4) ON CONFLICT(guild_id,user_id,section) DO UPDATE SET added_by=EXCLUDED.added_by',[i.guildId,target.id,section,i.user.id]);else await q('DELETE FROM user_whitelists WHERE guild_id=$1 AND user_id=$2 AND section=$3',[i.guildId,target.id,section]);await audit(i,'access '+sub+' '+section,target.id);return i.editReply(sub==='add'?'Granted '+section+' to '+target+'.':'Removed '+section+' from '+target+'.');}const rows=target?(await q('SELECT section,added_by FROM user_whitelists WHERE guild_id=$1 AND user_id=$2',[i.guildId,target.id])).rows:(await q('SELECT user_id,section,added_by FROM user_whitelists WHERE guild_id=$1 ORDER BY user_id LIMIT 70',[i.guildId])).rows;return i.editReply(rows.map(r=>'<@'+(target?target.id:r.user_id)+'> — '+r.section+' (by <@'+r.added_by+'>)').join('\n').slice(0,1900)||'No access entries.');}
 if(n==='autounverify'){if(sub==='set'){const enabled=i.options.getBoolean('enabled'),days=i.options.getInteger('days');await q('INSERT INTO autounverify_settings(guild_id,enabled,inactive_days) VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE SET enabled=EXCLUDED.enabled,inactive_days=EXCLUDED.inactive_days',[i.guildId,enabled,days]);return i.editReply('Auto-unverify '+(enabled?'enabled':'disabled')+' after '+days+' days without tracked server activity.');}const x=(await q('SELECT enabled,inactive_days FROM autounverify_settings WHERE guild_id=$1',[i.guildId])).rows[0];return i.editReply(x?'Enabled: '+x.enabled+' | Days: '+x.inactive_days:'Not configured.');}
